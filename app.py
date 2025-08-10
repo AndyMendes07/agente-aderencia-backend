@@ -1,7 +1,5 @@
-
 # -*- coding: utf-8 -*-
 import os
-from typing import Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -17,17 +15,29 @@ MODEL = os.getenv("OPENAI_MODEL", "gpt-4.1-mini")
 if not OPENAI_API_KEY:
     raise RuntimeError("Defina OPENAI_API_KEY no ambiente (.env).")
 
+# OpenAI client
 client = OpenAI(api_key=OPENAI_API_KEY)
 
+# FastAPI app
 app = FastAPI(title="Agente de Aderência – Comercial", version="1.0.0")
+
+# ------------ CORS (travado por domínio) ------------
+# Configure a env FRONTEND_ORIGINS no Render (e.g.:
+# "https://agente-aderencia-frontend.onrender.com,http://127.0.0.1:5500")
+_frontend_origins = os.getenv(
+    "FRONTEND_ORIGINS",
+    "http://127.0.0.1:5500,http://localhost:5500"  # fallback dev
+)
+ALLOWED_ORIGINS = [o.strip() for o in _frontend_origins.split(",") if o.strip()]
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["POST", "OPTIONS", "GET"],
     allow_headers=["*"],
 )
+# ----------------------------------------------------
 
 class AnalyzeRequest(BaseModel):
     candidato: str = Field(..., description="Nome do candidato")
@@ -65,13 +75,11 @@ def analyze(req: AnalyzeRequest):
             {"role": "system", "content": AGENT_SYSTEM_PROMPT},
             {"role": "user", "content": build_user_prompt(req)},
         ]
-
         completion = client.chat.completions.create(
             model=MODEL,
             temperature=0.2,
             messages=messages,
         )
-
         text = completion.choices[0].message.content.strip()
         return AnalyzeResponse(output=text)
     except Exception as e:
@@ -80,3 +88,4 @@ def analyze(req: AnalyzeRequest):
 @app.get("/healthz")
 def health():
     return {"status": "ok"}
+
